@@ -114,6 +114,14 @@ body[data-view=history] #formPanel,body[data-view=history] #previewSec{display:n
 .regbtns{display:flex;gap:8px;flex-wrap:wrap}
 .dup,.err{margin-top:14px;border-radius:var(--r);padding:10px 12px;font-size:13px}
 .dup{background:#fff7e6;border:1px solid #f0d9a8;color:#5c4400}
+.ok{background:#e9f6ee;border:1px solid #b7e0c6;color:#14532d}
+.pv{position:fixed;inset:0;z-index:50;background:rgba(10,26,77,.55);display:flex;flex-direction:column}
+.pv[hidden]{display:none}
+.pvbar{background:#fff;border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pvbar b{flex:1;min-width:160px;color:var(--ink)}
+.pvbody{flex:1;overflow:auto;padding:20px;-webkit-overflow-scrolling:touch}
+.pvfit{position:relative;margin:0 auto;box-shadow:0 4px 24px rgba(0,0,0,.25)}
+.pvslot{transform-origin:top left;width:210mm;height:297mm;background:#fff}
 .err{background:#fdecec;border:1px solid #f1b9b9;color:#7a1b1b}
 .editbar{margin-top:14px;border-radius:var(--r);padding:10px 12px;font-size:13px;background:var(--tint);border:1px solid #c9d8f7;color:var(--ink)}
 .editbar button{margin-top:8px}
@@ -148,13 +156,16 @@ body[data-view=history] #formPanel,body[data-view=history] #previewSec{display:n
   <div class="opts"><div class="ol">Standards on the installation certificate (tick what applies)</div><div id="stdOpts"></div></div>
   <div class="editbar" id="editBar" hidden><div id="editTxt"></div><button class="ghost mini" id="editCancel" type="button">Stop editing</button></div>
   <div class="btns">
-   <button class="primary" id="printOne" type="button">Save and download: this certificate</button>
-   <button class="ghost" id="printAll" type="button">Save and download: all three</button>
+   <button class="primary" id="saveOne" type="button">Save: this certificate</button>
+   <button class="ghost" id="saveAll" type="button">Save: all three</button>
+   <button class="ghost" id="dlOne" type="button">Download PDF: this certificate</button>
+   <button class="ghost" id="dlAll" type="button">Download PDF: all three</button>
    <button class="reset" id="reset" type="button">Reset to example</button>
   </div>
+  <div class="ok dup" id="saveMsg" role="status" hidden></div>
   <div class="err" id="printErr" role="alert" hidden></div>
    <div class="dup" id="dup" role="alert" hidden><div id="dupText"></div><div class="dupbtns"><button class="primary mini" id="dupEdit" type="button">Update the existing certificate (same No.)</button><button class="ghost mini" id="dupGo" type="button">Issue as a new certificate instead</button><button class="ghost mini" id="dupNo" type="button">Cancel</button></div></div>
-   <p class="hint">Saves the certificate to the history and downloads it as a PDF to your Downloads folder.</p>
+   <p class="hint">Save adds the certificate to the history and gives it its number. Download PDF then saves it as a PDF to your Downloads folder. Save first, then download.</p>
  </section>
  <section id="previewSec" aria-label="Preview">
   <div class="tabs" role="tablist" id="tabs"></div>
@@ -175,9 +186,10 @@ body[data-view=history] #formPanel,body[data-view=history] #previewSec{display:n
    <input id="impFile" type="file" accept=".json,application/json" hidden>
   </div>
   <div id="hlist"></div>
-  <p class="hint">Certificates are grouped by project. Open a project to see what has been provided. A certificate is added each time you press a save and download button. Without a shared register, history is kept only in this browser on this computer. Link a register file that lives in a synced SharePoint or OneDrive folder and everyone who links the same file sees the same history.</p>
+  <p class="hint">Certificates are grouped by project. Open a project to see what has been provided. A certificate is added each time you press a Save button. Without a shared register, history is kept only in this browser on this computer. Link a register file that lives in a synced SharePoint or OneDrive folder and everyone who links the same file sees the same history.</p>
  </section>
 </div>
+<div class="pv" id="pv" hidden role="dialog" aria-label="Certificate preview"><div class="pvbar"><b id="pvTitle"></b><button class="primary mini" id="pvDl" type="button">Download PDF</button><button class="ghost mini" id="pvClose" type="button">Close</button></div><div class="pvbody" id="pvBody"><div class="pvfit" id="pvFit"></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
@@ -260,21 +272,47 @@ function tabs(){var t=$("tabs");t.textContent="";CERTS.forEach(function(c,i){var
 function save(){try{localStorage.setItem(KEY,JSON.stringify(vals()))}catch(e){}}
 function load(){var v=EXAMPLE;try{var s=localStorage.getItem(KEY);if(s)v=Object.assign({},EXAMPLE,JSON.parse(s))}catch(e){}ids.forEach(function(i){$(i).value=v[i]||""});var st=Array.isArray(v.stds)?v.stds:defStds().concat(v.opt1668===true?["s1668_1"]:[],v.opt2665===true?["s2665"]:[]);setStds(st)}
 function safeName(t){return String(t||"").replace(/[\\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim()}
-function doDownload(mode,nums){
- var f=vals(),idxs=mode==="all"?[0,1,2]:[active],btns=[$("printOne"),$("printAll")],labs=btns.map(function(b){return b.textContent});
- if(!window.html2canvas||!(window.jspdf&&window.jspdf.jsPDF)){showErr("The PDF tools did not load. Check your internet connection and try again. The certificate has still been saved to the history.");return}
+function makePdf(nodes,name,btns){
+ var labs=btns.map(function(b){return b.textContent});
+ if(!window.html2canvas||!(window.jspdf&&window.jspdf.jsPDF)){showErr("The PDF tools did not load. Check your internet connection and try again.");return Promise.resolve()}
  btns.forEach(function(b){b.disabled=true;b.textContent="Preparing PDF\u2026"});
  var host=document.createElement("div");host.style.cssText="position:fixed;left:-10000px;top:0;width:210mm;background:#fff";document.body.appendChild(host);
  var pdf=new window.jspdf.jsPDF({unit:"mm",format:"a4",orientation:"portrait"}),chain=Promise.resolve();
  var fontsReady=(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();
- idxs.forEach(function(i,n){chain=chain.then(function(){var src=document.querySelectorAll(".slot")[i],c=src.cloneNode(true);
+ nodes.forEach(function(src,n){chain=chain.then(function(){var c=src.cloneNode(true);
   c.style.cssText="display:block;transform:none;width:210mm;height:297mm;background:#fff;position:relative";host.textContent="";host.appendChild(c);
   return html2canvas(c,{scale:2.5,backgroundColor:"#ffffff",useCORS:true,logging:false,windowWidth:794}).then(function(cv){
    if(n>0)pdf.addPage("a4","portrait");pdf.addImage(cv.toDataURL("image/jpeg",0.95),"JPEG",0,0,210,297,undefined,"FAST")})})});
- return fontsReady.then(function(){return chain}).then(function(){
-  var no=nums&&nums[active]||"",name=mode==="all"?"Certificates of Compliance - Job "+f.job:safeName(CERTS[active].title(f)+" - "+(no||"Job "+f.job));
-  pdf.save(name+".pdf");$("printErr").hidden=true},function(){showErr("Could not make the PDF. The certificate has been saved to the history. Try again.")})
-  .then(function(){document.body.removeChild(host);btns.forEach(function(b,k){b.disabled=false;b.textContent=labs[k]});render()})}
+ return fontsReady.then(function(){return chain}).then(function(){pdf.save(name+".pdf");$("printErr").hidden=true},function(){showErr("Could not make the PDF. Try again.")})
+  .then(function(){document.body.removeChild(host);btns.forEach(function(b,k){b.disabled=false;b.textContent=labs[k]})})}
+var DLB=function(){return [$("dlOne"),$("dlAll")]};
+function savedRow(f,c){if(editing&&c.id===CERTS[active].id){var e=hist.filter(function(r){return r.id===editing.id})[0];if(e)return e}return findExisting(f,c)}
+function sameAsSaved(r,f){return ["project","address","job","attn","co","stage"].every(function(k){return String(r[k]||"")===String(f[k]||"")})&&(c0(r).join()===f.stds.slice().sort().join()||r.cert!=="install")}
+function c0(r){return (Array.isArray(r.stds)?r.stds.slice():defStds()).sort()}
+function startDownload(mode){
+ $("printErr").hidden=true;$("saveMsg").hidden=true;
+ var f=vals(),idxs=mode==="all"?[0,1,2]:[active],nums=[],bad=null;
+ idxs.forEach(function(i){var c=CERTS[i],m=(editing&&mode==="one")?savedRow(f,c):findExisting(f,c);
+  if(!m||!m.certNo){bad=bad||"Save "+(mode==="all"?"all three certificates":"this certificate")+" first. A certificate gets its number when it is saved, and the PDF carries that number."}
+  else{if(!sameAsSaved(m,f))bad=bad||"The details have changed since this certificate was saved. Press Save first, then download.";nums[i]=m.certNo}});
+ if(bad){showErr(bad);return}
+ render(nums);
+ var nodes=idxs.map(function(i){return document.querySelectorAll(".slot")[i]}),no=nums[active]||"";
+ var name=mode==="all"?"Certificates of Compliance - Job "+f.job:safeName(CERTS[active].title(f)+" - "+no);
+ makePdf(nodes,name,DLB()).then(render)}
+function fmtD(iso){var d=new Date(iso);if(isNaN(d))return today();return String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+"/"+d.getFullYear()}
+var pvRow=null;
+function pvScale(){var f=$("pvFit"),sl=f.firstChild;if(!sl)return;var sc=Math.min(1,($("pvBody").clientWidth-40)/793.7);sl.style.transform="scale("+sc+")";f.style.width=(793.7*sc)+"px";f.style.height=(1122.5*sc)+"px"}
+function openPreview(r){var c=CERTS.filter(function(z){return z.id===r.cert})[0];if(!c)return;pvRow=r;
+ var f={project:r.project,address:r.address,job:r.job,attn:r.attn,co:r.co,stage:r.stage,stds:Array.isArray(r.stds)?r.stds:defStds()};
+ var w=el("div","pvslot");w.appendChild(build(c,f,fmtD(r.updated||r.created),r.certNo));
+ var fit=$("pvFit");fit.textContent="";fit.appendChild(w);$("pvTitle").textContent=(r.certName||c.tab)+(r.certNo?" \u00b7 No. "+r.certNo:"")+" \u00b7 "+(r.project||"");
+ $("pv").hidden=false;$("pvBody").scrollTop=0;pvScale()}
+function closePreview(){$("pv").hidden=true;pvRow=null;$("pvFit").textContent=""}
+$("pvClose").onclick=closePreview;
+$("pvDl").onclick=function(){if(!pvRow)return;var r=pvRow,node=$("pvFit").firstChild;makePdf([node],safeName(r.certName+" - "+(r.certNo||r.job)),[$("pvDl")])};
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!$("pv").hidden)closePreview()});
+window.addEventListener("resize",function(){if(!$("pv").hidden)pvScale()});
 function doPrint(mode){document.body.setAttribute("data-print",mode);var old=document.title,f=vals();
  document.title=(mode==="all"?"Certificates of Compliance":CERTS[active].title(f))+" \u2013 Job "+f.job;
  window.print();setTimeout(function(){document.title=old;render()},700)}
@@ -319,7 +357,7 @@ function hrender(){
  $("histCount").textContent="("+order.length+")";
  var groups=order.map(function(k){return map[k]}).filter(function(g){return !q||g.rows.some(function(r){return [r.project,r.job,r.address,r.attn,r.co,r.certName,r.certNo].join(" ").toLowerCase().indexOf(q)>-1})});
  $("hshown").textContent=groups.length+" of "+order.length+" project"+(order.length===1?"":"s");
- if(!groups.length){L.appendChild(el("div","emptyh",hist.length?"No projects match your search.":"No certificates yet. They appear here when you save and download one."));return}
+ if(!groups.length){L.appendChild(el("div","emptyh",hist.length?"No projects match your search.":"No certificates yet. They appear here when you save one."));return}
  groups.forEach(function(g){
   var top=g.rows[0],d=el("details","grp");d.open=!!openKeys[g.key]||(!!q&&groups.length<=3);
   d.addEventListener("toggle",function(){openKeys[g.key]=d.open});
@@ -338,7 +376,8 @@ function hrender(){
    var a=el("td",null,r.attn||"");if(r.co)a.appendChild(el("div","sub",r.co));tr.appendChild(a);
    var x=el("td"),lb=el("button","ghost mini","Edit");lb.type="button";lb.title="Open this certificate to edit it. It keeps the same certificate number.";
    lb.onclick=function(){startEdit(r)};
-   x.appendChild(lb);tr.appendChild(x);tb.appendChild(tr)});
+   var pb=el("button","ghost mini","Preview");pb.type="button";pb.title="See this certificate as it was saved";pb.onclick=function(){openPreview(r)};pb.style.marginRight="6px";
+   x.appendChild(pb);x.appendChild(lb);tr.appendChild(x);tb.appendChild(tr)});
   t.appendChild(tb);bd.appendChild(t);d.appendChild(bd);L.appendChild(d)})}
 function setView(v){document.body.setAttribute("data-view",v);$("navNew").setAttribute("aria-pressed",v==="new");$("navHist").setAttribute("aria-pressed",v==="history");if(v==="new")fit();else{hrender();regPull().then(regUI)}}
 function dl(name,mime,text){var bl=new Blob([text],{type:mime}),u=URL.createObjectURL(bl),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},1000)}
@@ -403,7 +442,7 @@ window.addEventListener("focus",function(){if(reg.handle)regPull().then(regUI)})
 
 function showErr(m){var e=$("printErr");e.textContent=m;e.hidden=false}
 function startPrint(mode){
- $("printErr").hidden=true;$("dup").hidden=true;pendingMode=null;
+ $("printErr").hidden=true;$("saveMsg").hidden=true;$("dup").hidden=true;pendingMode=null;
  var f=vals();if(!f.job){showErr("Enter a job number first. It is used for the certificate number.");$("job").focus();return}
  var go=function(){
   if(editing&&mode==="one"){proceed(mode);return}
@@ -413,14 +452,15 @@ function startPrint(mode){
   if(dups.length){pendingMode=mode;$("dupText").textContent=dups.join(" ");$("dup").hidden=false;return}
   proceed(mode)};
  Promise.all([regPull(),cloudPull()]).then(go,go)}
+function savedMsg(mode,nums,upd,idxs){var t=idxs.map(function(i){return CERTS[i].tab+" No. "+nums[i]}).join(", ");var m=$("saveMsg");m.textContent="Saved: "+t+". Use Download PDF when you are ready.";m.hidden=false}
 function proceed(mode,asNew){
  var f=vals(),idxs=mode==="all"?[0,1,2]:[active],base=maxSeq(f.job),nums=[],upd={},k=0;
  idxs.forEach(function(i){var c=CERTS[i],m=null;
   if(editing&&mode==="one")m=hist.filter(function(r){return r.id===editing.id})[0]||null;
   else if(!asNew)m=findExisting(f,c);
   if(m&&m.certNo){nums[i]=m.certNo;upd[i]=m}else{nums[i]=f.job+"-"+pad2(base+1+k++);if(m)upd[i]=m}});
- render(nums);logCerts(idxs,nums,upd);if(editing&&mode==="one"){editing.certNo=nums[active]}doDownload(mode,nums)}
-$("printOne").onclick=function(){startPrint("one")};$("printAll").onclick=function(){startPrint("all")};
+ render(nums);logCerts(idxs,nums,upd);if(editing&&mode==="one"){editing.certNo=nums[active]}savedMsg(mode,nums,upd,idxs)}
+$("saveOne").onclick=function(){startPrint("one")};$("saveAll").onclick=function(){startPrint("all")};$("dlOne").onclick=function(){startDownload("one")};$("dlAll").onclick=function(){startDownload("all")};
 $("dupEdit").onclick=function(){var m=pendingMode;$("dup").hidden=true;pendingMode=null;if(m)proceed(m,false)};
 $("dupGo").onclick=function(){var m=pendingMode;$("dup").hidden=true;pendingMode=null;if(m)proceed(m,true)};
 $("editCancel").onclick=function(){editing=null;editBanner();render()};
