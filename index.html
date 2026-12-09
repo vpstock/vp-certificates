@@ -158,14 +158,12 @@ body[data-view=history] #formPanel,body[data-view=history] #previewSec{display:n
   <div class="btns">
    <button class="primary" id="saveOne" type="button">Save: this certificate</button>
    <button class="ghost" id="saveAll" type="button">Save: all three</button>
-   <button class="ghost" id="dlOne" type="button">Download PDF: this certificate</button>
-   <button class="ghost" id="dlAll" type="button">Download PDF: all three</button>
-   <button class="reset" id="reset" type="button">Reset to example</button>
+   <button class="reset" id="reset" type="button">Clear form</button>
   </div>
   <div class="ok dup" id="saveMsg" role="status" hidden></div>
   <div class="err" id="printErr" role="alert" hidden></div>
    <div class="dup" id="dup" role="alert" hidden><div id="dupText"></div><div class="dupbtns"><button class="primary mini" id="dupEdit" type="button">Update the existing certificate (same No.)</button><button class="ghost mini" id="dupGo" type="button">Issue as a new certificate instead</button><button class="ghost mini" id="dupNo" type="button">Cancel</button></div></div>
-   <p class="hint">Save adds the certificate to the history and gives it its number. Download PDF then saves it as a PDF to your Downloads folder. Save first, then download.</p>
+   <p class="hint">Save adds the certificate to the history, gives it its number and clears the form for the next one. Use the Download PDF button in the green message, or Preview in the history, to get the PDF.</p>
  </section>
  <section id="previewSec" aria-label="Preview">
   <div class="tabs" role="tablist" id="tabs"></div>
@@ -269,8 +267,9 @@ function fit(){
  var fe=$("fit");fe.style.width=(px*sc)+"px";fe.style.height=(1122.5*sc)+"px";
  var sl=$("slots");sl.style.transform="scale("+sc+")";sl.style.transformOrigin="top left";sl.style.width=px+"px"}
 function tabs(){var t=$("tabs");t.textContent="";CERTS.forEach(function(c,i){var b=el("button","tab",c.tab);b.type="button";b.setAttribute("role","tab");b.setAttribute("aria-selected",i===active);b.onclick=function(){active=i;tabs();render()};t.appendChild(b)})}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(vals()))}catch(e){}}
-function load(){var v=EXAMPLE;try{var s=localStorage.getItem(KEY);if(s)v=Object.assign({},EXAMPLE,JSON.parse(s))}catch(e){}ids.forEach(function(i){$(i).value=v[i]||""});var st=Array.isArray(v.stds)?v.stds:defStds().concat(v.opt1668===true?["s1668_1"]:[],v.opt2665===true?["s2665"]:[]);setStds(st)}
+function save(){}
+function load(){try{localStorage.removeItem(KEY)}catch(e){}ids.forEach(function(i){$(i).value=""});setStds(defStds())}
+function clearForm(){ids.forEach(function(i){$(i).value=""});setStds(defStds());editing=null;editBanner();render()}
 function safeName(t){return String(t||"").replace(/[\\\/:*?"<>|]+/g," ").replace(/\s+/g," ").trim()}
 function makePdf(nodes,name,btns){
  var labs=btns.map(function(b){return b.textContent});
@@ -285,27 +284,14 @@ function makePdf(nodes,name,btns){
    if(n>0)pdf.addPage("a4","portrait");pdf.addImage(cv.toDataURL("image/jpeg",0.95),"JPEG",0,0,210,297,undefined,"FAST")})})});
  return fontsReady.then(function(){return chain}).then(function(){pdf.save(name+".pdf");$("printErr").hidden=true},function(){showErr("Could not make the PDF. Try again.")})
   .then(function(){document.body.removeChild(host);btns.forEach(function(b,k){b.disabled=false;b.textContent=labs[k]})})}
-var DLB=function(){return [$("dlOne"),$("dlAll")]};
-function savedRow(f,c){if(editing&&c.id===CERTS[active].id){var e=hist.filter(function(r){return r.id===editing.id})[0];if(e)return e}return findExisting(f,c)}
-function sameAsSaved(r,f){return ["project","address","job","attn","co","stage"].every(function(k){return String(r[k]||"")===String(f[k]||"")})&&(c0(r).join()===f.stds.slice().sort().join()||r.cert!=="install")}
-function c0(r){return (Array.isArray(r.stds)?r.stds.slice():defStds()).sort()}
-function startDownload(mode){
- $("printErr").hidden=true;$("saveMsg").hidden=true;
- var f=vals(),idxs=mode==="all"?[0,1,2]:[active],nums=[],bad=null;
- idxs.forEach(function(i){var c=CERTS[i],m=(editing&&mode==="one")?savedRow(f,c):findExisting(f,c);
-  if(!m||!m.certNo){bad=bad||"Save "+(mode==="all"?"all three certificates":"this certificate")+" first. A certificate gets its number when it is saved, and the PDF carries that number."}
-  else{if(!sameAsSaved(m,f))bad=bad||"The details have changed since this certificate was saved. Press Save first, then download.";nums[i]=m.certNo}});
- if(bad){showErr(bad);return}
- render(nums);
- var nodes=idxs.map(function(i){return document.querySelectorAll(".slot")[i]}),no=nums[active]||"";
- var name=mode==="all"?"Certificates of Compliance - Job "+f.job:safeName(CERTS[active].title(f)+" - "+no);
- makePdf(nodes,name,DLB()).then(render)}
 function fmtD(iso){var d=new Date(iso);if(isNaN(d))return today();return String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+"/"+d.getFullYear()}
 var pvRow=null;
 function pvScale(){var f=$("pvFit"),sl=f.firstChild;if(!sl)return;var sc=Math.min(1,($("pvBody").clientWidth-40)/793.7);sl.style.transform="scale("+sc+")";f.style.width=(793.7*sc)+"px";f.style.height=(1122.5*sc)+"px"}
-function openPreview(r){var c=CERTS.filter(function(z){return z.id===r.cert})[0];if(!c)return;pvRow=r;
+function rowNode(r){var c=CERTS.filter(function(z){return z.id===r.cert})[0];if(!c)return null;
  var f={project:r.project,address:r.address,job:r.job,attn:r.attn,co:r.co,stage:r.stage,stds:Array.isArray(r.stds)?r.stds:defStds()};
- var w=el("div","pvslot");w.appendChild(build(c,f,fmtD(r.updated||r.created),r.certNo));
+ var w=el("div","pvslot");w.appendChild(build(c,f,fmtD(r.updated||r.created),r.certNo));return w}
+function openPreview(r){var c=CERTS.filter(function(z){return z.id===r.cert})[0];if(!c)return;pvRow=r;
+ var w=rowNode(r);
  var fit=$("pvFit");fit.textContent="";fit.appendChild(w);$("pvTitle").textContent=(r.certName||c.tab)+(r.certNo?" \u00b7 No. "+r.certNo:"")+" \u00b7 "+(r.project||"");
  $("pv").hidden=false;$("pvBody").scrollTop=0;pvScale()}
 function closePreview(){$("pv").hidden=true;pvRow=null;$("pvFit").textContent=""}
@@ -389,7 +375,7 @@ $("expJson").onclick=function(){dl("certificate-history-backup-"+stamp()+".json"
 $("impBtn").onclick=function(){$("impFile").click()};
 $("impFile").onchange=function(e){var f=e.target.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var n=mergeRows(JSON.parse(rd.result));hrender();$("hshown").textContent="Restored "+n+" certificate"+(n===1?"":"s")}catch(x){$("hshown").textContent="That file is not a history backup."}e.target.value=""};rd.readAsText(f)};
 $("hsearch").addEventListener("input",hrender);
-$("navNew").onclick=function(){setView("new")};$("navHist").onclick=function(){setView("history")};
+$("navNew").onclick=function(){clearForm();setView("new")};$("navHist").onclick=function(){setView("history")};
 ids.forEach(function(i){$(i).addEventListener("input",render)});STDS.forEach(function(x){$("std_"+x.id).addEventListener("change",function(){$("printErr").hidden=true;$("dup").hidden=true;render()})});
 
 var supported=("showOpenFilePicker" in window)&&("showSaveFilePicker" in window),reg={handle:null,perm:false,err:false,last:null},pendingMode=null;
@@ -452,21 +438,27 @@ function startPrint(mode){
   if(dups.length){pendingMode=mode;$("dupText").textContent=dups.join(" ");$("dup").hidden=false;return}
   proceed(mode)};
  Promise.all([regPull(),cloudPull()]).then(go,go)}
-function savedMsg(mode,nums,upd,idxs){var t=idxs.map(function(i){return CERTS[i].tab+" No. "+nums[i]}).join(", ");var m=$("saveMsg");m.textContent="Saved: "+t+". Use Download PDF when you are ready.";m.hidden=false}
+function savedMsg(rows){var m=$("saveMsg");m.textContent="";
+ m.appendChild(document.createTextNode("Saved: "+rows.map(function(r){return r.certName+" No. "+r.certNo}).join(", ")+". The form is cleared for the next certificate. "));
+ var b=el("button","primary mini","Download PDF"+(rows.length>1?" (all "+rows.length+")":""));b.type="button";b.style.marginLeft="6px";
+ b.onclick=function(){var nodes=rows.map(rowNode).filter(Boolean);if(!nodes.length)return;
+  var host=document.createElement("div");host.style.cssText="position:fixed;left:-10000px;top:0";document.body.appendChild(host);nodes.forEach(function(n){host.appendChild(n)});
+  makePdf(nodes,rows.length>1?"Certificates of Compliance - Job "+rows[0].job:safeName(rows[0].certName+" - "+rows[0].certNo),[b]).then(function(){document.body.removeChild(host)})};
+ m.appendChild(b);m.hidden=false}
 function proceed(mode,asNew){
  var f=vals(),idxs=mode==="all"?[0,1,2]:[active],base=maxSeq(f.job),nums=[],upd={},k=0;
  idxs.forEach(function(i){var c=CERTS[i],m=null;
   if(editing&&mode==="one")m=hist.filter(function(r){return r.id===editing.id})[0]||null;
   else if(!asNew)m=findExisting(f,c);
   if(m&&m.certNo){nums[i]=m.certNo;upd[i]=m}else{nums[i]=f.job+"-"+pad2(base+1+k++);if(m)upd[i]=m}});
- render(nums);logCerts(idxs,nums,upd);if(editing&&mode==="one"){editing.certNo=nums[active]}savedMsg(mode,nums,upd,idxs)}
-$("saveOne").onclick=function(){startPrint("one")};$("saveAll").onclick=function(){startPrint("all")};$("dlOne").onclick=function(){startDownload("one")};$("dlAll").onclick=function(){startDownload("all")};
+ render(nums);logCerts(idxs,nums,upd);if(editing&&mode==="one"){editing.certNo=nums[active]}var rows=idxs.map(function(i){return (editing&&mode==="one")?(hist.filter(function(r){return r.id===editing.id})[0]):findExisting(f,CERTS[i])}).filter(Boolean);clearForm();savedMsg(rows)}
+$("saveOne").onclick=function(){startPrint("one")};$("saveAll").onclick=function(){startPrint("all")};
 $("dupEdit").onclick=function(){var m=pendingMode;$("dup").hidden=true;pendingMode=null;if(m)proceed(m,false)};
 $("dupGo").onclick=function(){var m=pendingMode;$("dup").hidden=true;pendingMode=null;if(m)proceed(m,true)};
 $("editCancel").onclick=function(){editing=null;editBanner();render()};
 $("dupNo").onclick=function(){$("dup").hidden=true;pendingMode=null};
 ids.forEach(function(i){$(i).addEventListener("input",function(){$("printErr").hidden=true;$("dup").hidden=true})});
-$("reset").onclick=function(){ids.forEach(function(i){$(i).value=EXAMPLE[i]});setStds(defStds());editing=null;editBanner();render()};
+$("reset").onclick=function(){$("saveMsg").hidden=true;clearForm()};
 window.addEventListener("resize",fit);
 hload();load();tabs();render();hrender();regInit();cloudInit();$("histWarn").style.display=storeOK?"none":"block";
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(render);
